@@ -1,0 +1,24 @@
+---
+
+is_debug: true
+
+listen:
+  type: port
+  bind_ip: 0.0.0.0
+  port: :8080
+
+storage:
+  host: localhost
+  port: 5432
+  database: onchain_metrics
+  username: postgres
+  password: ""
+
+alchemy:
+  api_key: ""
+  network_name: ""
+  base_url: ""
+  limiter: 25
+  max_retries: 5
+  batch_size: 500
+  workers: 8
