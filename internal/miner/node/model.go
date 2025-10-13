@@ -1,4 +1,3 @@
-// все структуры блоки, транзакции, логи
 package node
 
 // Блок (eth_getBlockByNumber / eth_getBlockByHash)
@@ -6,21 +5,20 @@ type Block struct {
 	BaseFeePerGas    string   `json:"baseFeePerGas,omitempty"`
 	Difficulty       string   `json:"difficulty"`
 	ExtraData        string   `json:"extraData"`
-	GasLimit         string   `json:"gasLimit"`
-	GasUsed          string   `json:"gasUsed"`
+	GasLimit         uint64   `json:"gasLimit"`
+	GasUsed          uint64   `json:"gasUsed"`
 	Hash             string   `json:"hash"`
 	LogsBloom        string   `json:"logsBloom"`
 	Miner            string   `json:"miner"`
 	MixHash          string   `json:"mixHash"`
-	Nonce            string   `json:"nonce"`
-	Number           string   `json:"number"`
+	Nonce            uint64   `json:"nonce"`
+	Number           uint64   `json:"number"`
 	ParentHash       string   `json:"parentHash"`
 	ReceiptsRoot     string   `json:"receiptsRoot"`
 	Sha3Uncles       string   `json:"sha3Uncles"`
-	Size             string   `json:"size"`
+	Size             uint64   `json:"size"`
 	StateRoot        string   `json:"stateRoot"`
-	Timestamp        string   `json:"timestamp"`
-	TotalDifficulty  string   `json:"totalDifficulty"`
+	Timestamp        uint64   `json:"timestamp"`
 	Transactions     []Tx     `json:"transactions"`
 	TransactionsRoot string   `json:"transactionsRoot"`
 	Uncles           []string `json:"uncles"`
@@ -28,55 +26,45 @@ type Block struct {
 
 // Транзакция (eth_getTransactionByHash / eth_getBlockBy*)
 type Tx struct {
-	BlockHash            string      `json:"blockHash"`
-	BlockNumber          string      `json:"blockNumber"`
-	From                 string      `json:"from"`
-	Gas                  string      `json:"gas"`
-	GasPrice             string      `json:"gasPrice"`
-	MaxFeePerGas         string      `json:"maxFeePerGas,omitempty"`
-	MaxPriorityFeePerGas string      `json:"maxPriorityFeePerGas,omitempty"`
-	Hash                 string      `json:"hash"`
-	Input                string      `json:"input"`
-	Nonce                string      `json:"nonce"`
-	To                   string      `json:"to"`
-	TransactionIndex     string      `json:"transactionIndex"`
-	Value                string      `json:"value"`
-	Type                 string      `json:"type"`
-	AccessList           interface{} `json:"accessList,omitempty"`
-	ChainID              string      `json:"chainId,omitempty"`
-	V                    string      `json:"v"`
-	R                    string      `json:"r"`
-	S                    string      `json:"s"`
-	Receipt              *Receipt    `json:"receipt,omitempty"`
+	From                 string   `json:"from"`
+	Gas                  uint64   `json:"gas"`
+	GasPrice             string   `json:"gasPrice"`
+	MaxFeePerGas         string   `json:"maxFeePerGas,omitempty"`
+	MaxPriorityFeePerGas string   `json:"maxPriorityFeePerGas,omitempty"`
+	Hash                 string   `json:"hash"`
+	Input                string   `json:"input"`
+	Nonce                uint64   `json:"nonce"`
+	To                   string   `json:"to,omitempty"`
+	TransactionIndex     uint64   `json:"transactionIndex"`
+	Value                string   `json:"value"`
+	Type                 uint8    `json:"type"`
+	ChainID              string   `json:"chainId,omitempty"`
+	V                    string   `json:"v"`
+	R                    string   `json:"r"`
+	S                    string   `json:"s"`
+	Receipt              *Receipt `json:"receipt,omitempty"`
 }
 
 // Квитанция (eth_getTransactionReceipt / eth_getBlockReceipt)
 type Receipt struct {
-	BlockHash         string `json:"blockHash"`
-	BlockNumber       string `json:"blockNumber"`
-	ContractAddress   string `json:"contractAddress"`
-	CumulativeGasUsed string `json:"cumulativeGasUsed"`
+	ContractAddress   string `json:"contractAddress,omitempty"`
+	CumulativeGasUsed uint64 `json:"cumulativeGasUsed"`
 	EffectiveGasPrice string `json:"effectiveGasPrice"`
 	From              string `json:"from"`
-	GasUsed           string `json:"gasUsed"`
+	GasUsed           uint64 `json:"gasUsed"`
 	Logs              []Log  `json:"logs"`
 	LogsBloom         string `json:"logsBloom"`
-	Status            string `json:"status"`
-	To                string `json:"to"`
-	TransactionHash   string `json:"transactionHash"`
-	TransactionIndex  string `json:"transactionIndex"`
-	Type              string `json:"type"`
+	Status            uint64 `json:"status"`
+	To                string `json:"to,omitempty"`
+	Type              uint8  `json:"type"`
 }
 
 // Лог (event Log)
 type Log struct {
-	Address          string   `json:"address"`
-	Topics           []string `json:"topics"`
-	Data             string   `json:"data"`
-	BlockNumber      string   `json:"blockNumber"`
-	TransactionHash  string   `json:"transactionHash"`
-	TransactionIndex string   `json:"transactionIndex"`
-	BlockHash        string   `json:"blockHash"`
-	LogIndex         string   `json:"logIndex"`
-	Removed          bool     `json:"removed"`
+	Address         string   `json:"address"`
+	Topics          []string `json:"topics"`
+	Data            string   `json:"data"`
+	TransactionHash string   `json:"transactionHash"`
+	LogIndex        uint64   `json:"logIndex"`
+	Removed         bool     `json:"removed"`
 }

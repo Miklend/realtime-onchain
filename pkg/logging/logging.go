@@ -55,7 +55,7 @@ func InitLogger(levelStr string) *Logger {
 			FullTimestamp: true,
 		})
 
-		err := os.MkdirAll("logs", 0755)
+		err := os.MkdirAll("./logs", 0755)
 		if err != nil {
 			panic(fmt.Errorf("failed to create logs dir: %w", err))
 		}

@@ -1,24 +1,35 @@
----
-
 is_debug: true
 
 listen:
-  type: port
+  type: http
   bind_ip: 0.0.0.0
-  port: :8080
-
-storage:
-  host: localhost
-  port: 5432
-  database: onchain_metrics
-  username: postgres
-  password: ""
+  port: "8080"
 
 alchemy:
+  network_name: "ethereum"
+  base_url: "https://eth-mainnet.g.alchemy.com/v2/"
   api_key: ""
-  network_name: ""
-  base_url: ""
+
+node_historical:
+  alchemy:
+    network_name: "ethereum"
+    base_url: "https://eth-mainnet.g.alchemy.com/v2/"
+  compute_units_per_second: 500
+  compute_units_per_10seconds: 5000
+  request_per_second: 25
+  max_retries: 5
+  api_keys:
+    - ""
+    - ""
+
+node_realtime:
+  alchemy:
+    network_name: "ethereum"
+    base_url: "wss://eth-mainnet.g.alchemy.com/v2/"
+  api_key: ""
   limiter: 25
   max_retries: 5
-  batch_size: 500
-  workers: 8
+
+kafka:
+  topic: "eth-blocks"
+  broker: ""

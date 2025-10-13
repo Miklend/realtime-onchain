@@ -1,43 +1,70 @@
-// точка входа
 package main
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"os/signal"
 	"realtime-onchain/internal/configs"
-	"realtime-onchain/internal/miner/node/collector"
+	collectorBlock "realtime-onchain/internal/miner/node/collector/block"
+	collectorRealtime "realtime-onchain/internal/miner/node/collector/realtime"
+	"realtime-onchain/internal/miner/node/worker"
 	alchemyClient "realtime-onchain/pkg/client/alchemy"
+	clientKafka "realtime-onchain/pkg/client/kafka"
 	"realtime-onchain/pkg/logging"
 	"syscall"
 )
 
 func main() {
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-		<-sigCh
-		cancel()
+	// Инициализация логгера
+	logger := logging.GetLogger()
+	logger.Info("Logger initialized successfully")
+
+	// Загрузка конфигурации
+	cfg := configs.GetConfig(logger)
+	if cfg.RealtimeConfig.ApiKey == "" {
+		logger.Errorf("REALTIME_API_KEY is empty")
+	} else {
+		logger.Infof("REALTIME_API_KEY found")
+	}
+
+	// Создаем контекст с отменой и автоматической подпиской на сигналы
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// Инициализация Alchemy клиента
+	realtimeAlchemy := cfg.RealtimeConfig.Alchemy
+	realtimeAlchemy.ApiKey = cfg.RealtimeConfig.ApiKey
+	alchemy, err := alchemyClient.NewAlchemyClient(realtimeAlchemy, logger)
+	if err != nil {
+		logger.Fatalf("Failed to initialize Alchemy client: %v", err)
+	}
+	defer alchemy.Close()
+
+	// Инициализация Kafka клиента
+	kafkaClient := clientKafka.NewKafkaClient(cfg.Kafka)
+	defer func() {
+		if err := kafkaClient.Close(); err != nil {
+			logger.Errorf("Failed to close Kafka client: %v", err)
+		}
 	}()
 
-	logger := logging.GetLogger()
-	logger.Infof("Logger initialized successfully")
+	// Инициализация BlockCollector
+	blockCollector := collectorBlock.NewBlockCollector(alchemy, logger)
 
-	cfg := configs.GetConfig()
+	// Инициализация RealtimeCollector
+	realtimeCollector := collectorRealtime.NewRealtimeCollector(blockCollector)
 
-	alchemyClient, err := alchemyClient.NewAlchemyClient(cfg.Alchemy, logger)
+	// Подписка на новые блоки
+	blocksChan, err := realtimeCollector.SubscribeNewBlocks(ctx, cfg.Historical.MaxRetries)
 	if err != nil {
-		logger.Fatalf("%v", err)
+		logger.Fatalf("Failed to subscribe to new blocks: %v", err)
 	}
-	defer alchemyClient.Close()
+	logger.Info("Subscribed to new blocks, waiting for incoming data...")
 
-	collector := collector.NewBlockCollector(alchemyClient, logger, cfg.Alchemy.Limiter)
+	// Инициализация и запуск BlockTransfer worker
+	blockTransfer := worker.NewBlockTransfer(logger, kafkaClient)
+	go blockTransfer.TransferBlocks(ctx, blocksChan)
 
-	block, err := collector.CollectBlockByNumber(ctx, 23000000)
-	if err != nil {
-		logger.Fatal(err)
-	}
-	fmt.Print(block)
+	// Ждем завершения по сигналу
+	<-ctx.Done()
+	logger.Info("Shutdown signal received, stopping services...")
 }

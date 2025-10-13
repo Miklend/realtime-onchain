@@ -1,0 +1,13 @@
+
+  go-producer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: go-producer
+    depends_on:
+      - kafka
+    env_file:
+      - .env
+    networks:
+      - onchain-net
+    restart: unless-stopped

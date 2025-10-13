@@ -4,6 +4,7 @@ import (
 	"flag"
 	"log/slog"
 	"os"
+	"realtime-onchain/pkg/logging"
 	"sync"
 
 	"github.com/ilyakaznacheev/cleanenv"
@@ -11,10 +12,12 @@ import (
 )
 
 type Config struct {
-	IsDebug *bool         `yaml:"is_debug" env:"IS_DEBUG" default:"false"`
-	Listen  ListenConfig  `yaml:"listen"`
-	Storage StorageConfig `yaml:"storage"`
-	Alchemy AlchemyConfig `yaml:"alchemy"`
+	IsDebug        *bool            `yaml:"is_debug" env:"IS_DEBUG" default:"false"`
+	Listen         ListenConfig     `yaml:"listen"`
+	Kafka          KafkaConfig      `yaml:"kafka"`
+	Historical     HistoricalConfig `yaml:"node_historical"`
+	RealtimeConfig RealtimeConfig   `yaml:"node_realtime"`
+	AlchemyConfig  AlchemyConfig    `yaml:"alchemy"`
 }
 
 type ListenConfig struct {
@@ -23,25 +26,31 @@ type ListenConfig struct {
 	Port   string `yaml:"port" env:"LISTEN_PORT" default:"8080"`
 }
 
-type StorageConfig struct {
-	Host     string `yaml:"host" env:"POSTGRES_HOST" default:"localhost"`
-	Port     string `yaml:"port" env:"POSTGRES_PORT" default:"5432"`
-	Database string `yaml:"database" env:"POSTGRES_DATABASE" default:"metric-blockchain"`
-	Username string `yaml:"username" env:"POSTGRES_USERNAME" default:"postgres"`
-	Password string `yaml:"password" env:"POSTGRES_PASSWORD" default:"postgres"`
+type HistoricalConfig struct {
+	Alchemy                  AlchemyConfig `yaml:"alchemy"`
+	RequestPerSecond         int           `yaml:"request_per_second" env:"HISTORICAL_REQUESTS_PER_SECOND" default:"5"`
+	ComputeUnitsPer10seconds int           `yaml:"compute_units_per_10seconds" env:"HISTORICAL_COMPUTE_UNITS_PER_10SECONDS" default:"1000"`
+	ComputeUnitsPerSecond    int           `yaml:"compute_units_per_second" env:"HISTORICAL_COMPUTE_UNITS_PER_SECOND" default:"10000"`
+	MaxRetries               int           `yaml:"max_retries" env:"HISTORICAL_MAX_RETRIES" default:"5"`
+	ApiKeys                  []string      `yaml:"api_keys"`
+}
+
+type RealtimeConfig struct {
+	Alchemy    AlchemyConfig `yaml:"alchemy"`
+	ApiKey     string        `yaml:"api_key" env:"REALTIME_API_KEY"`
+	Limiter    int           `yaml:"limiter" env:"REALTIME_LIMITER" default:"25"`
+	MaxRetries int           `yaml:"max_retries" env:"REALTIME_MAX_RETRIES" default:"3"`
 }
 
 type AlchemyConfig struct {
-	Mode        string `yaml:"mode" env:"ALCHEMY_MODE" default:"last"`
 	NetworkName string `yaml:"network_name" env:"ALCHEMY_NETWORK_NAME" default:"ethereum"`
-	BaseURL     string `yaml:"base_url" env:"BASE_URL" default:"://eth-mainnet.g.alchemy.com/v2/"`
+	BaseURL     string `yaml:"base_url" env:"BASE_URL" default:""`
 	ApiKey      string `yaml:"api_key" env:"ALCHEMY_API_KEY"`
-	Limiter     int    `yaml:"limiter" env:"ALCHEMY_LIMITER" default:"10"`
-	MaxRetries  int    `yaml:"max_retries" env:"ALCHEMY_MAX_RETRIES" default:"5"`
-	BatchSize   int    `yaml:"batch_size" env:"ALCHEMY_BATCH_SIZE" default:"100"`
-	Start       uint64 `yaml:"start" env:"ALCHEMY_START" default:"0"`
-	End         uint64 `yaml:"end" env:"ALCHEMY_END" default:"0"`
-	Workers     int    `yaml:"workers" env:"ALCHEMY_WORKERS" default:"4"`
+}
+
+type KafkaConfig struct {
+	Topic  string `yaml:"topic" env:"KAFKA_TOPIC" default:"eth-blocks"`
+	Broker string `yaml:"url_kafka" default:"localhost:9092"`
 }
 
 const (
@@ -55,20 +64,19 @@ var (
 	once     sync.Once
 )
 
-func GetConfig() *Config {
+func GetConfig(logger *logging.Logger) *Config {
+	logger.Debug("start get config")
+
 	once.Do(func() {
-		err := godotenv.Load(dotEnvFileName)
-		if err != nil {
-			slog.Debug("No .env file found or unable to load .env", slog.String("error", err.Error()))
-			os.Exit(1)
-		}
+		// Загружаем .env, но не падаем, если файла нет
+		_ = godotenv.Load(dotEnvFileName)
 
 		var configPath string
-
 		flag.StringVar(&configPath, flagConfigPathName, "", "path to config file (e.g., ./configs/config.yaml)")
 		flag.Parse()
 
-		if path, ok := os.LookupEnv(envConfigPathName); ok {
+		// Перезаписываем путь переменной окружения, если есть
+		if path, ok := os.LookupEnv(envConfigPathName); ok && path != "" {
 			configPath = path
 		}
 
@@ -88,6 +96,8 @@ func GetConfig() *Config {
 			)
 			os.Exit(1)
 		}
+
+		logger.Debug("config loaded successfully", slog.Any("config", instance))
 	})
 
 	return instance
