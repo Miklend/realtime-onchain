@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/signal"
 	"realtime-onchain/internal/configs"
+	"realtime-onchain/internal/miner/node"
 	collectorBlock "realtime-onchain/internal/miner/node/collector/block"
 	collectorRealtime "realtime-onchain/internal/miner/node/collector/realtime"
 	"realtime-onchain/internal/miner/node/worker"
@@ -54,15 +55,32 @@ func main() {
 	realtimeCollector := collectorRealtime.NewRealtimeCollector(blockCollector)
 
 	// Подписка на новые блоки
-	blocksChan, err := realtimeCollector.SubscribeNewBlocks(ctx, cfg.Historical.MaxRetries)
+	blocksChan, err := realtimeCollector.SubscribeNewBlocks(ctx)
 	if err != nil {
 		logger.Fatalf("Failed to subscribe to new blocks: %v", err)
 	}
 	logger.Info("Subscribed to new blocks, waiting for incoming data...")
 
+	//новые каналы для пула
+	const workerPoolSize = 4
+	jobsChan := make(chan uint64, 4)
+	resultsChan := make(chan *node.Block)
+
 	// Инициализация и запуск BlockTransfer worker
-	blockTransfer := worker.NewBlockTransfer(logger, kafkaClient)
-	go blockTransfer.TransferBlocks(ctx, blocksChan)
+	blockTransfer := worker.NewBlockTransfer(logger, *kafkaClient)
+	go blockTransfer.TransferBlocks(ctx, resultsChan)
+	logger.Info("BlockTransfer started(Fan-in/Kafka)")
+
+	//fan-out запуск пула процессов
+	for i := 0; i < workerPoolSize; i++ {
+		processor := worker.NewBlockProcessor(logger, blockCollector, jobsChan, resultsChan)
+		go processor.ProcessBlocks(ctx)
+	}
+	logger.Infof("Worker pool started with %d parallel goroutines", workerPoolSize)
+
+	//fan-out запуск диспатчера
+	dispatcher := worker.NewDispatcher(logger, blocksChan, jobsChan)
+	go dispatcher.Dispatch(ctx)
 
 	// Ждем завершения по сигналу
 	<-ctx.Done()

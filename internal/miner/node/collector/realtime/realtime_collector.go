@@ -5,7 +5,6 @@ import (
 	"context"
 	"realtime-onchain/internal/miner/node"
 	"realtime-onchain/pkg/logging"
-	"strings"
 	"time"
 
 	"github.com/ethereum/go-ethereum/core/types"
@@ -23,106 +22,85 @@ func NewRealtimeCollector(bc node.BlockCollector) node.RealtimeCollector {
 	}
 }
 
-func (rc *realtimeCollector) SubscribeNewBlocks(ctx context.Context, maxRetries int) (<-chan *node.Block, error) {
+func (rc *realtimeCollector) SubscribeNewBlocks(ctx context.Context) (<-chan uint64, error) {
 
 	rc.logger.Info("Starting new block subscription")
 
-	out := make(chan *node.Block, 100)
-	headers := make(chan *types.Header)
-	client := rc.bc.Client()
-	sub, err := client.Client.SubscribeNewHead(ctx, headers)
-	if err != nil {
-		rc.logger.Errorf("Failed to subscribe to new headers: %v", err)
-		return nil, err
-	}
+	out := make(chan uint64, 100)
 
-	rc.logger.Info("Successfully subscribed to new block headers")
-
-	go func() {
-		defer close(out)
-		defer rc.logger.Info("Block subscription stopped")
-		defer sub.Unsubscribe()
-
-		for {
-			select {
-			case <-ctx.Done():
-				rc.logger.Debug("Context cancelled, stopping subscription")
-				return
-			case err := <-sub.Err():
-				rc.logger.Errorf("Subscription error: %v", err)
-				return
-			case header := <-headers:
-				blockNumber := header.Number.Uint64()
-				rc.logger.Debugf("New block header received: #%d", blockNumber)
-
-				initialDelay := 500 * time.Millisecond
-				rc.logger.Debugf("Waiting %v for block %d to be available...", initialDelay, blockNumber)
-
-				select {
-				case <-time.After(initialDelay):
-					// продолжаем обработку
-				case <-ctx.Done():
-					rc.logger.Debug("Context cancelled during initial delay")
-					return
-				}
-
-				var block *node.Block
-				var blockErr error
-				for attempt := 1; attempt <= maxRetries; attempt++ {
-					block, blockErr = rc.bc.CollectBlockByNumber(ctx, blockNumber)
-					if blockErr == nil {
-						break
-					}
-
-					if strings.Contains(blockErr.Error(), "not found") ||
-						strings.Contains(blockErr.Error(), "not available") {
-						rc.logger.Debugf("Block %d not available yet (attempt %d/%d), waiting...",
-							blockNumber, attempt, maxRetries)
-					} else {
-						rc.logger.Warnf("Attempt %d/%d failed for block %d: %v",
-							attempt, maxRetries, blockNumber, blockErr)
-					}
-
-					if attempt < maxRetries {
-						retryDelay := time.Duration(attempt) * 500 * time.Millisecond
-						rc.logger.Debugf("Waiting %v before retry %d for block %d",
-							retryDelay, attempt+1, blockNumber)
-
-						select {
-						case <-time.After(retryDelay):
-							// продолжаем retry
-						case <-ctx.Done():
-							rc.logger.Debug("Context cancelled during retry delay")
-							return
-						}
-					}
-				}
-
-				if blockErr != nil {
-					if strings.Contains(blockErr.Error(), "not found") {
-						rc.logger.Warnf("Block %d still not available after %d attempts",
-							blockNumber, maxRetries)
-					} else {
-						rc.logger.Errorf("All %d attempts failed for block %d: %v",
-							maxRetries, blockNumber, blockErr)
-					}
-					continue
-				}
-
-				rc.logger.Infof("Successfully processed block #%d", blockNumber)
-
-				select {
-				case out <- block:
-					// Block sent successfully
-				case <-ctx.Done():
-					rc.logger.Debug("Context cancelled while sending block")
-					return
-				default:
-					rc.logger.Warn("Block channel is full, dropping block")
-				}
-			}
-		}
-	}()
+	go rc.runSubscriptionLoop(ctx, out)
 
 	return out, nil
+}
+
+func (rc *realtimeCollector) runSubscriptionLoop(ctx context.Context, out chan<- uint64) {
+	defer close(out)
+
+	// Бесконечный цикл реконнекта
+	for {
+		select {
+		case <-ctx.Done():
+			rc.logger.Info("Context cancelled, stopping subscription loop.")
+			return
+		default:
+
+		}
+
+		rc.logger.Info("Attempting to connect and subscribe to new headers...")
+
+		headers := make(chan *types.Header)
+		client := rc.bc.Client()
+
+		sub, err := client.Client.SubscribeNewHead(ctx, headers)
+		if err != nil {
+			rc.logger.Errorf("Failed to subscribe to new headers, retrying in 5 seconds: %v", err)
+			select {
+			// Таймаут 5 сек
+			case <-time.After(5 * time.Second):
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+
+		rc.logger.Info("Successfully subscribed. Entering processing loop.")
+
+		func() {
+			defer sub.Unsubscribe() // Отмена подписки при выходе с цикла
+
+			for {
+				select {
+				case <-ctx.Done():
+					rc.logger.Debug("Context cancelled, stopping processing.")
+					return
+
+				case err := <-sub.Err():
+					// Критическая ошибка подписки/ падение сети.
+					rc.logger.Errorf("Subscription error, breaking loop to reconnect: %v", err)
+					return
+
+				case header := <-headers:
+					blockNumber := header.Number.Uint64()
+					rc.logger.Debugf("New block header received: #%d", blockNumber)
+
+					// Отправка в канал Fan-Out
+					select {
+					case out <- blockNumber:
+						rc.logger.Infof("Dispatched block number #%d to job queue", blockNumber)
+					case <-ctx.Done():
+						return
+					default:
+						rc.logger.Warn("Output channel is full, dropping block number")
+					}
+				}
+			}
+		}()
+		rc.logger.Warn("Subscription processing terminated due to error. Retrying connection in 5 seconds.")
+		select {
+		case <-time.After(5 * time.Second):
+			continue
+		case <-ctx.Done():
+			return
+		}
+	}
 }

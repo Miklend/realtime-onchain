@@ -16,7 +16,7 @@ type HistoricalCollector interface {
 
 // Интерфейс для realtime-сбора блоков
 type RealtimeCollector interface {
-	SubscribeNewBlocks(ctx context.Context, maxRetries int) (<-chan *Block, error)
+	SubscribeNewBlocks(ctx context.Context) (<-chan uint64, error)
 }
 
 // Интерфейс для общего сборщика блоков
